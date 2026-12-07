@@ -8,6 +8,8 @@ const (
 	StatusPending   = "PENDING"
 	StatusBlocked   = "BLOCKED"
 	StatusCompleted = "COMPLETED"
+	StatusAPPROVED  = "APPROVED"
+	StatusREJECTED  = "REJECTED"
 )
 
 // user status
