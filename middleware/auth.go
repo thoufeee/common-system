@@ -6,15 +6,17 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
 	"github.com/thoufeee/common-system/response"
 )
+
+type contextKey string
 
 const (
 	UserIDKey   contextKey = "user_id"
 	UserRoleKey contextKey = "user_role"
 )
 
-// JWT claims
 type AccessClaims struct {
 	UserID string `json:"user_id"`
 	Role   string `json:"role"`
@@ -22,27 +24,28 @@ type AccessClaims struct {
 	jwt.RegisteredClaims
 }
 
-// Authentication validates the JWT access token
-
+// punlic authentication middleware
 func Authentication(jwtSecret string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-
 		var tokenString string
 
-		//   check the Authorization header
+		// Read Authorization header
 		authHeader := c.GetHeader("Authorization")
 
 		if authHeader != "" {
 			parts := strings.SplitN(authHeader, " ", 2)
 
-			if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
+			if len(parts) != 2 ||
+				!strings.EqualFold(parts[0], "Bearer") ||
+				strings.TrimSpace(parts[1]) == "" {
+
 				unauthorized(c, "Invalid authorization format")
 				return
 			}
 
 			tokenString = strings.TrimSpace(parts[1])
 		} else {
-			// If no Authorization header, check the access cookie
+			// Fall back to access token cookie
 			cookieToken, err := c.Cookie("access_token")
 			if err != nil {
 				unauthorized(c, "Access token is required")
@@ -57,13 +60,17 @@ func Authentication(jwtSecret string) gin.HandlerFunc {
 			return
 		}
 
-		//  Validate JWT
 		claims := &AccessClaims{}
 
 		token, err := jwt.ParseWithClaims(
 			tokenString,
 			claims,
 			func(token *jwt.Token) (any, error) {
+				// Explicitly verify the signing method
+				if token.Method != jwt.SigningMethodHS256 {
+					return nil, jwt.ErrSignatureInvalid
+				}
+
 				return []byte(jwtSecret), nil
 			},
 			jwt.WithValidMethods([]string{
@@ -76,9 +83,8 @@ func Authentication(jwtSecret string) gin.HandlerFunc {
 			return
 		}
 
-		// Validate required claim
+		// Resolve user ID from custom claim or subject
 		userID := claims.UserID
-
 		if userID == "" {
 			userID = claims.Subject
 		}
@@ -88,10 +94,17 @@ func Authentication(jwtSecret string) gin.HandlerFunc {
 			return
 		}
 
-		// Store authenticated identity in Gin context
+		// Validate UUID format
+		if _, err := uuid.Parse(userID); err != nil {
+			unauthorized(c, "Invalid user identity")
+			return
+		}
+
+		// Store identity in Gin context
 		c.Set(string(UserIDKey), userID)
 		c.Set(string(UserRoleKey), claims.Role)
 
+		// Also store identity in request context
 		ctx := context.WithValue(
 			c.Request.Context(),
 			UserIDKey,
@@ -110,12 +123,9 @@ func Authentication(jwtSecret string) gin.HandlerFunc {
 	}
 }
 
-// RequireRoles checks whether the authenticated user
-// has one of the permitted roles
+// middleware for  check user  roles
 func RequireRoles(allowedRoles ...string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-
-		// Authentication middleware must run first
 		roleValue, exists := c.Get(string(UserRoleKey))
 
 		if !exists {
@@ -135,14 +145,13 @@ func RequireRoles(allowedRoles ...string) gin.HandlerFunc {
 			c.AbortWithStatusJSON(
 				response.StatusUnauthorized,
 				response.Error(
-					response.CodeForbidden,
+					response.CodeUnauthorized,
 					"Invalid user identity",
 				),
 			)
 			return
 		}
 
-		// Check permitted roles.
 		for _, allowedRole := range allowedRoles {
 			if userRole == allowedRole {
 				c.Next()
@@ -150,7 +159,6 @@ func RequireRoles(allowedRoles ...string) gin.HandlerFunc {
 			}
 		}
 
-		// User does not have permission.
 		c.AbortWithStatusJSON(
 			response.StatusForbidden,
 			response.Error(
@@ -161,7 +169,7 @@ func RequireRoles(allowedRoles ...string) gin.HandlerFunc {
 	}
 }
 
-// Return unauthorized response
+// helper for unathorized messages
 func unauthorized(c *gin.Context, message string) {
 	c.AbortWithStatusJSON(
 		response.StatusUnauthorized,
@@ -172,13 +180,13 @@ func unauthorized(c *gin.Context, message string) {
 	)
 }
 
-// Get authenticated user ID from context
+// helper too get user id
 func GetUserID(ctx context.Context) string {
 	userID, _ := ctx.Value(UserIDKey).(string)
 	return userID
 }
 
-// Get authenticated user role from context.
+// helper to get user role
 func GetUserRole(ctx context.Context) string {
 	role, _ := ctx.Value(UserRoleKey).(string)
 	return role
