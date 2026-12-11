@@ -81,6 +81,7 @@ func (c *Client) Consume(
 }
 
 // processing helper
+
 func processMessage(
 	c *Client,
 	ctx context.Context,
@@ -92,17 +93,40 @@ func processMessage(
 
 	var event Event
 
+	// Decode event
 	if err := json.Unmarshal(msg.Data, &event); err != nil {
 		_ = msg.Term()
 		return fmt.Errorf("decode event: %w", err)
 	}
 
-	if event.ID == "" || event.Type == "" || event.Source == "" {
-		_ = msg.Term()
-		return fmt.Errorf("event is missing required metadata")
+	// Validate event metadata
+	if err := event.Validate(); err != nil {
+		if termErr := msg.Term(); termErr != nil {
+			return fmt.Errorf(
+				"invalid event: %w; terminate message: %v",
+				err,
+				termErr,
+			)
+		}
+
+		return fmt.Errorf("invalid event: %w", err)
 	}
 
-	if err := handler(ctx, event); err != nil {
+	if cfg.Store == nil {
+		return fmt.Errorf("idempotency store is required")
+	}
+
+	// Execute business logic through the idempotency store
+	processErr := cfg.Store.ProcessOnce(
+		ctx,
+		event.ID,
+		func(ctx context.Context) error {
+			return handler(ctx, event)
+		},
+	)
+
+	// Handle processing failure
+	if processErr != nil {
 
 		metadata, metaErr := msg.Metadata()
 		if metaErr != nil {
@@ -114,12 +138,12 @@ func processMessage(
 			maxDeliver = 5
 		}
 
-		// Check whether the maximum delivery count is reached.
+		// Check maximum delivery attempts
 		if metadata.NumDelivered >= uint64(maxDeliver) {
 
 			if err := c.PublishDeadLetter(
 				msg,
-				err.Error(),
+				processErr.Error(),
 				cfg.Source,
 				logger,
 			); err != nil {
@@ -127,7 +151,10 @@ func processMessage(
 			}
 
 			if err := msg.Ack(); err != nil {
-				return fmt.Errorf("acknowledge dead-lettered message: %w", err)
+				return fmt.Errorf(
+					"acknowledge dead-lettered message: %w",
+					err,
+				)
 			}
 
 			return fmt.Errorf(
@@ -136,13 +163,20 @@ func processMessage(
 			)
 		}
 
-		if err := msg.NakWithDelay(5 * time.Second); err != nil {
+		// Retry failed processing
+		retryDelay := cfg.RetryDelay
+		if retryDelay <= 0 {
+			retryDelay = 5 * time.Second
+		}
+
+		if err := msg.NakWithDelay(retryDelay); err != nil {
 			return fmt.Errorf("negative acknowledgement: %w", err)
 		}
 
-		return fmt.Errorf("handler failed: %w", err)
+		return fmt.Errorf("event processing failed: %w", processErr)
 	}
 
+	// Acknowledge only after successful processing
 	if err := msg.Ack(); err != nil {
 		return fmt.Errorf("acknowledge event: %w", err)
 	}
