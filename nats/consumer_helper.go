@@ -5,6 +5,7 @@ import (
 	"log/slog"
 )
 
+// consumer helper to start
 func (c *Client) StartConsumer(
 	ctx context.Context,
 	cfg ConsumerConfig,
