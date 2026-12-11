@@ -1,6 +1,7 @@
 package nats
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -17,9 +18,14 @@ type ConsumerConfig struct {
 	AckWait       time.Duration
 	MaxAckPending int
 	Source        string
+	RetryDelay    time.Duration
+
+	// store for tracking event id
+	Store IdempotencyStore
 }
 
 // creating consumer
+
 func (c *Client) CreateConsumer(
 	cfg ConsumerConfig,
 	logger *slog.Logger,
@@ -41,7 +47,24 @@ func (c *Client) CreateConsumer(
 		cfg.MaxAckPending = 100
 	}
 
-	_, err := c.JS.AddConsumer(cfg.Stream, &natsgo.ConsumerConfig{
+	// Check whether the durable consumer already exists
+	_, err := c.JS.ConsumerInfo(cfg.Stream, cfg.Durable)
+
+	if err == nil {
+		logger.Info(
+			"JetStream consumer already exists",
+			"stream", cfg.Stream,
+			"durable", cfg.Durable,
+		)
+		return nil
+	}
+
+	if !errors.Is(err, natsgo.ErrConsumerNotFound) {
+		return fmt.Errorf("check consumer: %w", err)
+	}
+
+	// Create consumer if it doesn't exist
+	_, err = c.JS.AddConsumer(cfg.Stream, &natsgo.ConsumerConfig{
 		Durable:       cfg.Durable,
 		FilterSubject: cfg.Subject,
 		AckPolicy:     natsgo.AckExplicitPolicy,

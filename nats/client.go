@@ -3,7 +3,6 @@ package nats
 import (
 	"fmt"
 	"log/slog"
-	"time"
 
 	natsgo "github.com/nats-io/nats.go"
 )
@@ -24,20 +23,9 @@ func NewClient(
 		"client", cfg.ClientName,
 	)
 
-	if cfg.URL == "" {
-		return nil, fmt.Errorf("NATS URL is required")
-	}
-
-	if cfg.ConnectTimeout <= 0 {
-		cfg.ConnectTimeout = 5 * time.Second
-	}
-
-	if cfg.ReconnectWait <= 0 {
-		cfg.ReconnectWait = 2 * time.Second
-	}
-
-	if cfg.MaxReconnects == 0 {
-		cfg.MaxReconnects = -1
+	if err := cfg.Validate(); err != nil {
+		logger.Warn("nats not connected validation error", "erro", err)
+		return nil, err
 	}
 
 	conn, err := natsgo.Connect(
@@ -101,14 +89,18 @@ func NewClient(
 	}, nil
 }
 
-// Health checks the NATS connection status.
+// Health checks whether the NATS connection is active
 func (c *Client) Health() bool {
-	return c.Conn != nil && c.Conn.IsConnected()
+	if c.Conn == nil {
+		return false
+	}
+
+	return c.Conn.IsConnected() && !c.Conn.IsClosed()
 }
 
-// Close gracefully drains the NATS connection.
+// Close gracefully drains the NATS connection
 func (c *Client) Close() error {
-	if c.Conn == nil {
+	if c.Conn == nil || c.Conn.IsClosed() {
 		return nil
 	}
 

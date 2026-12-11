@@ -1,5 +1,6 @@
 package nats
 
+// payloads for service events
 type UserCreatedPayload struct {
 	UserID       string `json:"user_id"`
 	Name         string `json:"name"`

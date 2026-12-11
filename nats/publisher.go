@@ -35,6 +35,7 @@ func (c *Client) Publish(
 	event := Event{
 		ID:            uuid.NewString(),
 		Type:          eventType,
+		Version:       1,
 		Source:        source,
 		CorrelationID: correlationID,
 		OccurredAt:    time.Now().UTC(),
