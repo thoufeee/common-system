@@ -71,3 +71,30 @@ func (c *Client) Publish(
 
 	return nil
 }
+
+// outbox pattern to publish
+func (c *Client) PublishEvent(event Event) error {
+	if c == nil || c.JS == nil {
+		return fmt.Errorf("NATS JetStream client is not initialized")
+	}
+
+	if err := event.Validate(); err != nil {
+		return fmt.Errorf("invalid event: %w", err)
+	}
+
+	data, err := json.Marshal(event)
+	if err != nil {
+		return fmt.Errorf("failed to marshal event: %w", err)
+	}
+
+	_, err = c.JS.Publish(
+		event.Type,
+		data,
+		natsgo.MsgId(event.ID),
+	)
+	if err != nil {
+		return fmt.Errorf("failed to publish event: %w", err)
+	}
+
+	return nil
+}
