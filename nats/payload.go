@@ -1,12 +1,21 @@
 package nats
 
+import (
+	"time"
+)
+
 // payloads for service events
 type UserCreatedPayload struct {
-	UserID       string `json:"user_id"`
-	Name         string `json:"name"`
-	Age          int    `json:"age"`
-	Phone        string `json:"phone"`
-	ProfileImage string `json:"profile_image,omitempty"`
+	UserID       string    `json:"user_id"`
+	Name         string    `json:"name"`
+	Email        string    `json:"email"`
+	Age          int       `json:"age"`
+	Phone        string    `json:"phone"`
+	Role         string    `json:"role"`
+	Status       string    `json:"status"`
+	ProfileImage string    `json:"profile_image,omitempty"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
 }
 
 type TrainerRegisteredPayload struct {
